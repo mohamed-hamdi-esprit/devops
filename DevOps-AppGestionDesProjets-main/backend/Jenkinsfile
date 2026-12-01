@@ -52,7 +52,7 @@ pipeline {
         stage('Docker Build') {
             steps {
                 sh """
-                    docker buildx build --load -t ${IMAGE_NAME}:${IMAGE_TAG} -f ${DOCKER_CONTEXT}/Dockerfile ${DOCKER_CONTEXT}
+                    DOCKER_BUILDKIT=0 docker build -t ${IMAGE_NAME}:${IMAGE_TAG} -f ${DOCKER_CONTEXT}/Dockerfile ${DOCKER_CONTEXT}
                     docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${FULL_IMAGE_NAME}
                 """
             }
