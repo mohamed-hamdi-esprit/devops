@@ -5,9 +5,12 @@ pipeline {
         JAVA_HOME         = '/usr/lib/jvm/java-17-openjdk-amd64'
         PATH              = "${JAVA_HOME}/bin:${PATH}"
 
-        // Maven module & Docker build context
+        // Force Docker CLI to use the standard 'default' context (avoids broken /var/lib/jenkins/.docker context)
+        DOCKER_CONTEXT    = 'default'
+
+        // Maven module & Docker build folder path
         MAVEN_POM         = 'DevOps-AppGestionDesProjets-main/backend/pom.xml'
-        DOCKER_CONTEXT    = 'DevOps-AppGestionDesProjets-main/backend'
+        BUILD_CONTEXT     = 'DevOps-AppGestionDesProjets-main/backend'
 
         // Registre privé local & Credentials Jenkins
         DOCKER_REGISTRY   = 'localhost:5000'
@@ -52,7 +55,8 @@ pipeline {
         stage('Docker Build') {
             steps {
                 sh """
-                    DOCKER_BUILDKIT=0 docker build -t ${IMAGE_NAME}:${IMAGE_TAG} -f ${DOCKER_CONTEXT}/Dockerfile ${DOCKER_CONTEXT}
+                    docker context use default >/dev/null 2>&1 || true
+                    DOCKER_BUILDKIT=0 docker build -t ${IMAGE_NAME}:${IMAGE_TAG} -f ${BUILD_CONTEXT}/Dockerfile ${BUILD_CONTEXT}
                     docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${FULL_IMAGE_NAME}
                 """
             }
