@@ -9,12 +9,12 @@ pipeline {
         MAVEN_POM         = 'DevOps-AppGestionDesProjets-main/backend/pom.xml'
         DOCKER_CONTEXT    = 'DevOps-AppGestionDesProjets-main/backend'
 
-        // À adapter selon votre registre privé et vos Credentials Jenkins
-        DOCKER_REGISTRY   = 'votre-registre-prive:5000'
+        // À adapter selon votre registre privé
+        DOCKER_REGISTRY   = 'localhost:5000'
         IMAGE_NAME        = 'backend-app'
         IMAGE_TAG         = 'latest'
         FULL_IMAGE_NAME   = "${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
-        DOCKER_CREDS_ID   = 'docker-registry-creds'
+        DOCKER_CREDS_ID   = 'mohamed'
 
         // Réseau et configuration MySQL / Spring Boot
         DOCKER_NETWORK    = 'app-network'
