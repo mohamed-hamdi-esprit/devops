@@ -2,8 +2,28 @@ pipeline {
     agent any
 
     environment {
-        JAVA_HOME = '/usr/lib/jvm/java-17-openjdk-amd64'
-        PATH = "${JAVA_HOME}/bin:${PATH}"
+        JAVA_HOME         = '/usr/lib/jvm/java-17-openjdk-amd64'
+        PATH              = "${JAVA_HOME}/bin:${PATH}"
+
+        // Maven module & Docker build context
+        MAVEN_POM         = 'DevOps-AppGestionDesProjets-main/backend/pom.xml'
+        DOCKER_CONTEXT    = 'DevOps-AppGestionDesProjets-main/backend'
+
+        // À adapter selon votre registre privé et vos Credentials Jenkins
+        DOCKER_REGISTRY   = 'votre-registre-prive:5000'
+        IMAGE_NAME        = 'backend-app'
+        IMAGE_TAG         = 'latest'
+        FULL_IMAGE_NAME   = "${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+        DOCKER_CREDS_ID   = 'docker-registry-creds'
+
+        // Réseau et configuration MySQL / Spring Boot
+        DOCKER_NETWORK    = 'app-network'
+        MYSQL_CONTAINER   = 'mysql'
+        BACKEND_CONTAINER = 'backend-app'
+        MYSQL_ROOT_PWD    = 'rootpassword'
+        MYSQL_DB          = 'app_db'
+        MYSQL_USER        = 'app_user'
+        MYSQL_PASSWORD    = 'app_password'
     }
 
     options {
@@ -13,20 +33,112 @@ pipeline {
     stages {
         stage('Compile') {
             steps {
-                sh 'mvn -B -f DevOps-AppGestionDesProjets-main/backend/pom.xml compile'
+                sh "mvn -B -f ${MAVEN_POM} compile"
             }
         }
 
         stage('Test') {
             steps {
-                sh 'mvn -B -f DevOps-AppGestionDesProjets-main/backend/pom.xml test -Dtest=!BackendApplicationTests -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false'
+                sh "mvn -B -f ${MAVEN_POM} test -Dtest=!BackendApplicationTests -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false"
             }
         }
 
         stage('Package') {
             steps {
-                sh 'mvn -B -f DevOps-AppGestionDesProjets-main/backend/pom.xml package -DskipTests'
+                sh "mvn -B -f ${MAVEN_POM} package -DskipTests"
             }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh """
+                    docker build -t ${IMAGE_NAME}:${IMAGE_TAG} ${DOCKER_CONTEXT}
+                    docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${FULL_IMAGE_NAME}
+                """
+            }
+        }
+
+        stage('Docker Push') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: "${DOCKER_CREDS_ID}",
+                    usernameVariable: 'REGISTRY_USER',
+                    passwordVariable: 'REGISTRY_PASS'
+                )]) {
+                    sh """
+                        echo "\$REGISTRY_PASS" | docker login ${DOCKER_REGISTRY} -u "\$REGISTRY_USER" --password-stdin
+                        docker push ${FULL_IMAGE_NAME}
+                    """
+                }
+            }
+        }
+
+        stage('Déploiement MySQL') {
+            steps {
+                sh """
+                    docker network inspect ${DOCKER_NETWORK} >/dev/null 2>&1 || docker network create ${DOCKER_NETWORK}
+
+                    if [ "\$(docker ps -aq -f name=^/${MYSQL_CONTAINER}\$)" ]; then
+                        if [ -z "\$(docker ps -q -f name=^/${MYSQL_CONTAINER}\$)" ]; then
+                            docker start ${MYSQL_CONTAINER}
+                        fi
+                    else
+                        docker run -d \\
+                            --name ${MYSQL_CONTAINER} \\
+                            --network ${DOCKER_NETWORK} \\
+                            -e MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PWD} \\
+                            -e MYSQL_DATABASE=${MYSQL_DB} \\
+                            -e MYSQL_USER=${MYSQL_USER} \\
+                            -e MYSQL_PASSWORD=${MYSQL_PASSWORD} \\
+                            -p 3306:3306 \\
+                            mysql:8.0
+                    fi
+                """
+            }
+        }
+
+        stage('Déploiement backend-app') {
+            steps {
+                sh """
+                    if [ "\$(docker ps -aq -f name=^/${BACKEND_CONTAINER}\$)" ]; then
+                        docker stop ${BACKEND_CONTAINER} || true
+                        docker rm ${BACKEND_CONTAINER} || true
+                    fi
+
+                    docker pull ${FULL_IMAGE_NAME}
+
+                    docker run -d \\
+                        --name ${BACKEND_CONTAINER} \\
+                        --network ${DOCKER_NETWORK} \\
+                        -p 8080:8080 \\
+                        -e SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_CONTAINER}:3306/${MYSQL_DB}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC \\
+                        -e SPRING_DATASOURCE_USERNAME=${MYSQL_USER} \\
+                        -e SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD} \\
+                        ${FULL_IMAGE_NAME}
+                """
+            }
+        }
+
+        stage('Vérification avec logs') {
+            steps {
+                sh """
+                    sleep 5
+                    docker ps
+                    docker logs ${BACKEND_CONTAINER}
+                """
+            }
+        }
+    }
+
+    post {
+        always {
+            sh "docker logout ${DOCKER_REGISTRY} >/dev/null 2>&1 || true"
+        }
+        success {
+            echo "Pipeline CD terminé avec succès : ${FULL_IMAGE_NAME} déployé."
+        }
+        failure {
+            echo "Échec du pipeline CD. Vérifiez les logs ci-dessus."
         }
     }
 }
