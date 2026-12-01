@@ -9,7 +9,7 @@ pipeline {
         MAVEN_POM         = 'DevOps-AppGestionDesProjets-main/backend/pom.xml'
         DOCKER_CONTEXT    = 'DevOps-AppGestionDesProjets-main/backend'
 
-        // À adapter selon votre registre privé
+        // Registre privé local & Credentials Jenkins
         DOCKER_REGISTRY   = 'localhost:5000'
         IMAGE_NAME        = 'backend-app'
         IMAGE_TAG         = 'latest'
@@ -52,7 +52,7 @@ pipeline {
         stage('Docker Build') {
             steps {
                 sh """
-                    docker build -t ${IMAGE_NAME}:${IMAGE_TAG} ${DOCKER_CONTEXT}
+                    docker buildx build --load -t ${IMAGE_NAME}:${IMAGE_TAG} -f ${DOCKER_CONTEXT}/Dockerfile ${DOCKER_CONTEXT}
                     docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${FULL_IMAGE_NAME}
                 """
             }
@@ -66,7 +66,9 @@ pipeline {
                     passwordVariable: 'REGISTRY_PASS'
                 )]) {
                     sh """
-                        echo "\$REGISTRY_PASS" | docker login ${DOCKER_REGISTRY} -u "\$REGISTRY_USER" --password-stdin
+                        if [ -n "\$REGISTRY_PASS" ]; then
+                            echo "\$REGISTRY_PASS" | docker login ${DOCKER_REGISTRY} -u "\$REGISTRY_USER" --password-stdin
+                        fi
                         docker push ${FULL_IMAGE_NAME}
                     """
                 }
