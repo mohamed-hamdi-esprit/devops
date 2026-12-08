@@ -1,35 +1,35 @@
-cat << 'EOF' > docker-compose.yml
 services:
   mysqldb:
-    image: mysql:8
+    image: mysql:8.0
     environment:
-      MYSQL_ROOT_PASSWORD: "000"
-      MYSQL_DATABASE: devops_db
+      MYSQL_ROOT_PASSWORD: "${DB_SECRET:-000}"
+      MYSQL_DATABASE: app_db
+      MYSQL_USER: app_user
+      MYSQL_PASSWORD: "${DB_SECRET:-000}"
     ports:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     networks:
-      - devops-net
+      - app-network
     restart: unless-stopped
 
-  springapp:
-    build: .
+  backend-app:
+    image: localhost:5000/backend-app:latest
     depends_on:
       - mysqldb
     ports:
-      - "9090:9090"
+      - "${APP_HOST_PORT:-9091}:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysqldb:3306/devops_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: "000"
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysqldb:3306/app_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: app_user
+      SPRING_DATASOURCE_PASSWORD: "${DB_SECRET:-000}"
     networks:
-      - devops-net
+      - app-network
     restart: unless-stopped
 
 networks:
-  devops-net:
+  app-network:
 
 volumes:
   mysql-data:
-EOF
