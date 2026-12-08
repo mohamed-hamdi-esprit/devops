@@ -19,14 +19,9 @@ pipeline {
         FULL_IMAGE_NAME   = "${DOCKER_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
         DOCKER_CREDS_ID   = 'mohamed'
 
-        // Réseau et configuration MySQL / Spring Boot
-        DOCKER_NETWORK    = 'app-network'
-        MYSQL_CONTAINER   = 'mysql'
-        BACKEND_CONTAINER = 'backend-app'
-        MYSQL_ROOT_PWD    = 'rootpassword'
-        MYSQL_DB          = 'app_db'
-        MYSQL_USER        = 'app_user'
-        MYSQL_PASSWORD    = 'app_password'
+        // Configuration Docker Compose
+        DB_SECRET         = '000'
+        APP_HOST_PORT     = '9091'
     }
 
     options {
@@ -79,51 +74,10 @@ pipeline {
             }
         }
 
-        stage('Déploiement MySQL') {
+        stage('Deploy with Docker Compose') {
             steps {
                 sh """
-                    docker network inspect ${DOCKER_NETWORK} >/dev/null 2>&1 || docker network create ${DOCKER_NETWORK}
-
-                    if [ "\$(docker ps -aq -f name=^/${MYSQL_CONTAINER}\$)" ]; then
-                        if [ -z "\$(docker ps -q -f name=^/${MYSQL_CONTAINER}\$)" ]; then
-                            docker start ${MYSQL_CONTAINER}
-                        fi
-                    else
-                        if ! docker run -d \\
-                            --name ${MYSQL_CONTAINER} \\
-                            --network ${DOCKER_NETWORK} \\
-                            -e MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PWD} \\
-                            -e MYSQL_DATABASE=${MYSQL_DB} \\
-                            -e MYSQL_USER=${MYSQL_USER} \\
-                            -e MYSQL_PASSWORD=${MYSQL_PASSWORD} \\
-                            -p 3306:3306 \\
-                            mysql:8.0; then
-                            docker rm -f ${MYSQL_CONTAINER} >/dev/null 2>&1 || true
-                            exit 1
-                        fi
-                    fi
-                """
-            }
-        }
-
-        stage('Déploiement backend-app') {
-            steps {
-                sh """
-                    if [ "\$(docker ps -aq -f name=^/${BACKEND_CONTAINER}\$)" ]; then
-                        docker stop ${BACKEND_CONTAINER} || true
-                        docker rm ${BACKEND_CONTAINER} || true
-                    fi
-
-                    docker pull ${FULL_IMAGE_NAME}
-
-                    docker run -d \\
-                        --name ${BACKEND_CONTAINER} \\
-                        --network ${DOCKER_NETWORK} \\
-                        -p 8080:8080 \\
-                        -e "SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_CONTAINER}:3306/${MYSQL_DB}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" \\
-                        -e "SPRING_DATASOURCE_USERNAME=${MYSQL_USER}" \\
-                        -e "SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD}" \\
-                        ${FULL_IMAGE_NAME}
+                    DB_SECRET=${DB_SECRET} APP_HOST_PORT=${APP_HOST_PORT} docker compose -f ${BUILD_CONTEXT}/docker-compose.yml up -d --pull=always
                 """
             }
         }
@@ -132,8 +86,8 @@ pipeline {
             steps {
                 sh """
                     sleep 5
-                    docker ps
-                    docker logs ${BACKEND_CONTAINER}
+                    docker compose -f ${BUILD_CONTEXT}/docker-compose.yml ps
+                    docker compose -f ${BUILD_CONTEXT}/docker-compose.yml logs --tail=50 mysqldb backend-app
                 """
             }
         }
@@ -144,7 +98,7 @@ pipeline {
             sh "docker logout ${DOCKER_REGISTRY} >/dev/null 2>&1 || true"
         }
         success {
-            echo "Pipeline CD terminé avec succès : ${FULL_IMAGE_NAME} déployé."
+            echo "Pipeline CD terminé avec succès : ${FULL_IMAGE_NAME} déployé via Docker Compose."
         }
         failure {
             echo "Échec du pipeline CD. Vérifiez les logs ci-dessus."
